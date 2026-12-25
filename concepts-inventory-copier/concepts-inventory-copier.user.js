@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Concepts Inventory Copier
 // @namespace    https://github.com/cinnamongold/filedumpmaybeiguess/concepts-inventory-copier
-// @version      2.2.0
-// @description  Copy verified Concepts inventory, actual complexity, and available recipes as JSON.
+// @version      2.3.0
+// @description  Copy verified inventory, complexity, and locally observed live recipes as JSON.
 // @match        https://conceptsgame.io/*
 // @match        https://www.conceptsgame.io/*
 // @run-at       document-idle
@@ -20,8 +20,8 @@
 (() => {
   'use strict';
   // A userscript may re-run after navigation; avoid duplicate listeners.
-  if (globalThis.__cicUserscriptV22Installed) return;
-  globalThis.__cicUserscriptV22Installed = true;
+  if (globalThis.__cicUserscriptV23Installed) return;
+  globalThis.__cicUserscriptV23Installed = true;
   GM_addStyle('#cic-copy-inventory {\n  display: block;\n  margin: 8px auto 0;\n  border: 1px solid #8290a355;\n  border-radius: 8px;\n  background: #8290a315;\n  color: inherit;\n  padding: 5px 11px;\n  font: 600 12px/1.4 system-ui, sans-serif;\n  cursor: pointer;\n  transition: background 140ms, opacity 140ms;\n}\n#cic-copy-inventory:hover { background: #8290a330; }\n#cic-copy-inventory:disabled { cursor: progress; opacity: .75; }\n#cic-copy-inventory:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }\n#cic-toast {\n  position: fixed;\n  left: 16px;\n  bottom: 16px;\n  z-index: 2147483647;\n  max-width: min(360px, calc(100vw - 32px));\n  padding: 12px 15px;\n  border: 1px solid #64748b;\n  border-radius: 12px;\n  background: #16202d;\n  color: #f1f5f9;\n  box-shadow: 0 8px 32px #0005;\n  font: 13px/1.5 system-ui, sans-serif;\n  white-space: pre-wrap;\n  pointer-events: none;\n}\n#cic-toast[data-level="complete"] { border-color: #22c55e; }\n#cic-toast[data-level="partial"] { border-color: #eab308; }\n#cic-toast[data-level="error"] { border-color: #f87171; }\n\n#cic-controls { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 8px 0 0; }\n#cic-controls #cic-copy-inventory, #cic-recipe-log { margin: 0; }\n#cic-recipe-log {\n  border: 1px solid #8290a355;\n  border-radius: 8px;\n  padding: 5px 9px;\n  color: inherit;\n  background: transparent;\n  font: 600 12px/1.4 system-ui,sans-serif;\n  cursor: pointer;\n}\n#cic-recipe-log:hover { background: #8290a330; }\n#cic-recipe-dialog {\n  position: fixed; inset: 0; margin: auto; width: min(500px, calc(100vw - 32px));\n  padding: 20px; border: 1px solid #8290a355; border-radius: 14px;\n  background: #18232f; color: #f4f6f8; box-shadow: 0 12px 50px #0007;\n  font: 14px/1.5 system-ui,sans-serif;\n}\n#cic-recipe-dialog::backdrop { background: #0007; }\n#cic-recipe-dialog h2 { font-size: 19px; font-weight: 700; margin: 0 0 6px; }\n#cic-recipe-dialog p { color: #cbd5e1; margin: 0 0 12px; }\n#cic-recipe-dialog textarea { box-sizing:border-box;width:100%;resize:vertical;padding:10px;border-radius:8px;border:1px solid #526377;background:#0f1720;color:#fff;font:13px/1.6 ui-monospace,monospace; }\n#cic-recipe-dialog .cic-dialog-buttons { display:flex;justify-content:flex-end;gap:8px;margin-top:12px; }\n#cic-recipe-dialog button { border:1px solid #526377;border-radius:8px;padding:7px 12px;background:#29394a;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer; }\n#cic-recipe-dialog button:last-child { background:#60c4a7;color:#10251e;border-color:#60c4a7; }\n#cic-recipe-dialog [role=status] { color:#fda4af; }\n');
 
   // Recipe discovery stays bounded to game UI props; no requests or cookie reads.
@@ -264,15 +264,16 @@
     recipeBtn.id = 'cic-recipe-log';
     recipeBtn.type = 'button';
     recipeBtn.textContent = 'Recipe log';
-    recipeBtn.title = 'Add or edit your confirmed ingredient combinations';
+    recipeBtn.dataset.liveCount = '';
+    recipeBtn.title = 'View automatically tracked combinations or add confirmed recipes';
     recipeBtn.addEventListener('click',event=>{ event.preventDefault(); event.stopPropagation(); if (!running) void editRecipes(); });
     controls.append(btn,recipeBtn);
     header.append(controls);
+    void refreshLiveCount();
   }
   // A lightweight periodic check handles single-page navigation without watching
   // hundreds of virtual-list mutations per scroll.
-  mount();
-  setInterval(mount, 900);
+  // Mount only after the live tracker has initialized.
 
   async function sweep(side, withComplexity, delay = 0, fraction = .78) {
     const entries = new Map();
@@ -373,6 +374,208 @@
     const id=location.pathname.match(/^\/board\/([^/]+)/)?.[1];
     return 'cic-recipes-v2:'+(id || 'unknown-board');
   }
+  // Passive live tracker: correlate our own drag with the game's two loading
+  // instances, then observe their replacement. No network hooks or requests.
+  const liveKey=()=>boardKey().replace('cic-recipes-v2:','cic-live-recipes-v1:');
+  const onBoard=()=>/^\/board\/[^/]+/.test(location.pathname);
+  let liveWrites=Promise.resolve(), liveStorageError=false;
+  async function readLive(key=liveKey()){
+    try{
+      const rows=await GM.getValue(key,[]);
+      return Array.isArray(rows)?rows.filter(r=>r&&Array.isArray(r.ingredients)&&r.ingredients.length===2&&r.ingredients.every(x=>x&&typeof x.id==='string'&&typeof x.name==='string')&&(r.status==='observed'||r.status==='unresolved')&&Number.isInteger(r.count)&&r.count>0):[];
+    }catch{liveStorageError=true;return [];}
+  }
+  function liveSignature(row){
+    return JSON.stringify([row.ingredients.map(x=>x.id),row.result?.id??null,row.status,row.reason??null]);
+  }
+  function aggregateLive(rows,event){
+    const key=liveSignature(event), existing=rows.find(r=>liveSignature(r)===key);
+    if(existing){existing.count++;existing.last_seen=event.last_seen;}
+    else rows.push(event);
+    return rows;
+  }
+  function recordLive(key,ingredients,result,reason){
+    const now=new Date().toISOString();
+    const event={ingredients,result:result||null,status:result?'observed':'unresolved',
+      ...(reason?{reason}:{}),count:1,first_seen:now,last_seen:now};
+    const save=async()=>{
+      // Don't overwrite storage if an actual read fails. Serialize overlapping
+      // writes in this tab and, where supported, across tabs on the same board.
+      const write=async()=>{
+        const rows=await GM.getValue(key,[]);
+        if(!Array.isArray(rows))throw new Error('Unexpected recipe storage format');
+        await GM.setValue(key,aggregateLive(rows,event));
+      };
+      if(typeof navigator.locks?.request==='function'){
+        let entered=false;
+        try{await navigator.locks.request(key,async()=>{entered=true;await write();});}
+        catch(e){if(entered)throw e;await write();}
+      }else await write();
+    };
+    liveWrites=liveWrites.then(save).then(()=>{
+      if(key===liveKey())void refreshLiveCount();
+    }).catch(()=>{
+      liveStorageError=true;
+      show('Live recipe could not be saved. Check Tampermonkey storage.','error');
+    });
+  }
+  async function refreshLiveCount(){
+    const btn=$('#cic-recipe-log');
+    if(!btn)return;
+    const key=liveKey(), rows=await readLive(key);
+    if(key!==liveKey()||!btn.isConnected)return;
+    const count=rows.filter(r=>r.status==='observed').reduce((n,r)=>n+r.count,0);
+    const unresolved=rows.filter(r=>r.status==='unresolved').reduce((n,r)=>n+r.count,0);
+    btn.textContent='Recipe log'+(count?' ('+count+')':'');
+    btn.title=count+' observed merges; '+unresolved+' unresolved. Click to see history or add recipes.';
+  }
+  function chipInfo(el){
+    const chip=el.matches?.('[data-chip="true"]')?el:el.querySelector('[data-chip="true"]');
+    if(!chip)return null;
+    const id=chip.getAttribute('data-concept-id'),name=clean(chip.querySelector('span')?.textContent||chip.textContent);
+    return id&&name&&/^\d+$/.test(id)?{id,name}:null;
+  }
+  function boardInstances(root){
+    const map=new Map();
+    if(!root)return map;
+    for(const el of root.querySelectorAll('[data-instance="true"][data-instance-id]')){
+      const item=chipInfo(el);
+      if(!item)continue;
+      const rect=el.getBoundingClientRect();
+      map.set(el.dataset.instanceId,{instance:el.dataset.instanceId,item,loading:el.dataset.loading==='true',rect});
+    }
+    return map;
+  }
+  const near=(r,p,pad=0)=>r&&p&&p.x>=r.left-pad&&p.x<=r.right+pad&&p.y>=r.top-pad&&p.y<=r.bottom+pad;
+  const overlaps=(a,b)=>a&&b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+  const center=r=>({x:(r.left+r.right)/2,y:(r.top+r.bottom)/2});
+  let liveDrag=null, liveRoot=null, liveObserver=null, liveTimer=null;
+  const livePending=[];
+  function stopLiveObserver(){
+    liveObserver?.disconnect();liveObserver=null;liveRoot=null;
+    clearTimeout(liveTimer);liveTimer=null;
+  }
+  function finishLive(p,result,reason){
+    const idx=livePending.indexOf(p);
+    if(idx<0)return;
+    livePending.splice(idx,1);
+    if(p.pair)recordLive(p.key,p.pair.map(x=>x.item),result?.item??null,reason);
+  }
+  // Match the exact loading flags before treating a drag as an attempted merge.
+  // A normal move, canceled drag, or ambiguous overlap never becomes a recipe.
+  function matchLoading(p,now){
+    const pairs=[];
+    for(const source of now.values()){
+      if(!source.loading||source.item.id!==p.source.id)continue;
+      if(p.sourceInstance?source.instance!==p.sourceInstance:p.initial.has(source.instance))continue;
+      if(p.initial.get(source.instance)?.loading)continue;
+      for(const target of now.values()){
+        if(!target.loading||target.instance===source.instance||!p.targets.has(target.instance)||p.initial.get(target.instance)?.loading)continue;
+        if(!near(target.rect,center(source.rect),45)&&!overlaps(target.rect,source.rect))continue;
+        pairs.push([source,target]);
+      }
+    }
+    return pairs.length===1?pairs[0]:null;
+  }
+  function getResultCandidates(p,now){
+    const [a,b]=p.pair;
+    if(now.has(a.instance)||now.has(b.instance))return [];
+    return [...now.values()].filter(r=>!p.loadingSnapshot.has(r.instance)&&!r.loading&&
+      near(r.rect,p.anchor,60));
+  }
+  function scanLive(){
+    if(!liveRoot)return;
+    if(!liveRoot.isConnected||!onBoard()){
+      for(const p of [...livePending])finishLive(p,null,'board_closed');
+      liveDrag=null;stopLiveObserver();return;
+    }
+    const now=boardInstances(liveRoot),time=Date.now();
+    for(const p of [...livePending]){
+      if(p.key!==liveKey()){finishLive(p,null,'board_changed');continue;}
+      if(!p.pair){
+        const pair=matchLoading(p,now);
+        // The same loading instance must never be assigned to two drags.
+        if(pair&&!livePending.some(q=>q!==p&&q.pair?.some(a=>pair.some(b=>a.instance===b.instance)))){
+          p.pair=pair;p.anchor=center(pair[1].rect);
+          p.loadingSnapshot=new Set(now.keys());p.loadingAt=time;
+        }else if(time-p.started>5000)finishLive(p,null,'no_loading');
+      }
+    }
+    const completed=new Map();
+    for(const p of livePending){
+      if(!p.pair)continue;
+      const [a,b]=p.pair;
+      const currentA=now.get(a.instance),currentB=now.get(b.instance);
+      if(!currentA&&!currentB){
+        p.removedAt??=time;
+        completed.set(p,getResultCandidates(p,now));
+      }else if(currentA&&!currentA.loading&&currentB&&!currentB.loading){
+        p.returnedAt??=time;
+      }else p.returnedAt=null;
+    }
+    for(const [p,candidates] of completed){
+      if(candidates.length===1&&!Array.from(completed).some(([q,rs])=>q!==p&&rs.some(r=>r.instance===candidates[0].instance))){
+        finishLive(p,candidates[0]);
+      }else if(candidates.length>1){
+        finishLive(p,null,'multiple_possible_results');
+      }else if(time-p.removedAt>900)finishLive(p,null,candidates.length?'shared_result_candidate':'result_not_observed');
+    }
+    for(const p of [...livePending]){
+      if(!p.pair)continue;
+      if(p.returnedAt&&time-p.returnedAt>900)finishLive(p,null,'ingredients_returned_without_observed_result');
+      else if(time-p.loadingAt>45000)finishLive(p,null,'result_timeout');
+    }
+    clearTimeout(liveTimer);liveTimer=null;
+    if(livePending.length)liveTimer=setTimeout(scanLive,220);
+    else if(!liveDrag)stopLiveObserver();
+  }
+  function observeLive(root){
+    if(root===liveRoot)return;
+    for(const p of [...livePending])finishLive(p,null,'board_changed');
+    stopLiveObserver();liveRoot=root;
+    liveObserver=new MutationObserver(scanLive);
+    liveObserver.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-loading','data-concept-id','data-instance-id']});
+  }
+  function startLiveDrag(e){
+    if(!onBoard()||e.button!==0||e.isPrimary===false||running)return;
+    const chip=e.target?.closest?.('[data-chip="true"][data-concept-id]');
+    const root=$('#instances');
+    if(!chip||!root||(!root.contains(chip)&&!sidebar()?.contains(chip)))return;
+    const source=chipInfo(chip);
+    if(!source)return;
+    const initial=boardInstances(root),instance=chip.closest('[data-instance-id]');
+    if(instance?.dataset.loading==='true')return;
+    observeLive(root);
+    liveDrag={key:liveKey(),pointer:e.pointerId,source,sourceInstance:instance?.dataset.instanceId??null,
+      initial,start:{x:e.clientX,y:e.clientY}};
+  }
+  function endLiveDrag(e){
+    const p=liveDrag;
+    if(!p||e.pointerId!==p.pointer)return;
+    liveDrag=null;
+    if(e.type==='pointercancel'||p.key!==liveKey()||Math.hypot(e.clientX-p.start.x,e.clientY-p.start.y)<5){
+      if(!livePending.length)stopLiveObserver();return;
+    }
+    const before=boardInstances(liveRoot),point={x:e.clientX,y:e.clientY};
+    const sourceRect=before.get(p.sourceInstance)?.rect;
+    const targets=new Set([...before.values()].filter(r=>p.initial.has(r.instance)&&r.instance!==p.sourceInstance&&!p.initial.get(r.instance)?.loading&&
+      (near(r.rect,point,38)||overlaps(sourceRect,r.rect))).map(r=>r.instance));
+    if(!targets.size){if(!livePending.length)stopLiveObserver();return;}
+    livePending.push({...p,before,targets,started:Date.now()});
+    // Pointerup capture occurs before the game's normal drop handler.
+    // The observer sees subsequent loading and result changes.
+    setTimeout(scanLive,0);
+  }
+  document.addEventListener('pointerdown',startLiveDrag,true);
+  document.addEventListener('pointerup',endLiveDrag,true);
+  document.addEventListener('pointercancel',endLiveDrag,true);
+  window.addEventListener?.('blur',()=>{
+    liveDrag=null;if(!livePending.length)stopLiveObserver();
+  });
+  function exportLive(rows){
+    return rows.map(r=>({ingredients:r.ingredients,result:r.result??null,status:r.status,
+      ...(r.reason?{reason:r.reason}:{}),count:r.count,first_seen:r.first_seen,last_seen:r.last_seen}));
+  }
   async function readLog(){
     try{
       const key=boardKey();
@@ -398,7 +601,13 @@
     const title=document.createElement('h2');title.textContent='Confirmed recipes';
     const info=document.createElement('p');info.textContent='One recipe per line. Saved on this browser for this board and included in every export.';
     const input=document.createElement('textarea');input.rows=9;input.placeholder='Freezing Fog + Night = Frost';
-    const old=await readLog();input.value=old.map(r=>r.ingredients.join(' + ')+' = '+r.result).join('\n');
+    const old=await readLog();await liveWrites;const live=await readLive();
+    const history=document.createElement('details');
+    const heading=document.createElement('summary');heading.textContent='Live history ('+live.reduce((n,r)=>n+r.count,0)+' merges / attempts)';
+    const log=document.createElement('pre');log.style.cssText='max-height:175px;overflow:auto;white-space:pre-wrap;font-size:12px';
+    log.textContent=[...live].sort((a,b)=>String(b.last_seen).localeCompare(String(a.last_seen))).slice(0,30).map(r=>r.ingredients.map(x=>x.name).join(' + ')+' = '+(r.result?.name??'Unresolved')+(r.count>1?' (×'+r.count+')':'')).join('\n')||'No live merges recorded yet. Combine two board items to start.';
+    history.append(heading,log);
+    input.value=old.map(r=>r.ingredients.join(' + ')+' = '+r.result).join('\n');
     const feedback=document.createElement('div');feedback.setAttribute('role','status');
     const buttons=document.createElement('div');buttons.className='cic-dialog-buttons';
     const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.type='button';
@@ -410,7 +619,7 @@
       try{await GM.setValue(boardKey(),recipes);dialog.close();show('Saved '+recipes.length+' confirmed recipes.');}
       catch{feedback.textContent='Could not save recipes. Refresh Concepts and try again.';}
     };
-    buttons.append(cancel,save);dialog.append(title,info,input,feedback,buttons);
+    buttons.append(cancel,save);dialog.append(title,info,history,input,feedback,buttons);
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     document.body.append(dialog);dialog.showModal();input.focus();
   }
@@ -419,7 +628,7 @@
     // isolation or a site update hides it, return an empty list.
     try { return extractPageRecipes(items); } catch { return []; }
   }
-  function combineRecipes(items, auto, manual){
+  function combineRecipes(items, auto, manual, live=[]){
     const ids=new Set(items.map(x=>x.id)), byName=new Map();
     for(const x of items){const key=x.name.toLowerCase();byName.set(key,byName.has(key)?null:x.id);}
     const map=new Map(), unmatched=[];
@@ -430,6 +639,7 @@
       if(!existing||source==='manual')map.set(key,{ingredients:pair,result,source});
     }
     for(const r of auto)if(r?.source==='page-state')add(r.ingredients,r.result,'page-state');
+    for(const r of live)if(r.status==='observed'&&r.result)add(r.ingredients.map(x=>x.id),r.result.id,'live-observed');
     for(const r of manual){
       const ing=r.ingredients.map(x=>byName.get(x.toLowerCase())),result=byName.get(r.result.toLowerCase());
       if(ing.every(Boolean)&&result)add(ing,result,'manual');else unmatched.push(r);
@@ -524,7 +734,9 @@
       const complexities=items.filter(x=>x.complexity!==null).length;
       label('Reading recipes…',true);
       const auto=await pageRecipes(items), manual=await readLog();
-      const recipes=combineRecipes(items,auto,manual);
+      await liveWrites;
+      const live=await readLive();
+      const recipes=combineRecipes(items,auto,manual,live);
       report={
         schema:'concepts-inventory-v2',
         exported_at:new Date().toISOString(),
@@ -534,7 +746,11 @@
         complexity_count:complexities,
         complexity_definition:'Board best complexity shown by Concepts; null means unavailable.',
         recipe_count:recipes.recipes.length,
-        recipe_note:'Ingredients and result reference item IDs. Page-state recipes are best effort, not a complete history. Manual recipes are user-confirmed.',
+        recipe_note:'Ingredients and result reference item IDs. Page-state recipes are best effort. Manual recipes are user-confirmed. Live-observed recipes are inferred from the two loading board instances being replaced by one nearby result. Unresolved attempts are not confirmed failures.',
+        live_merge_count:live.filter(r=>r.status==='observed').reduce((n,r)=>n+r.count,0),
+        live_unresolved_count:live.filter(r=>r.status==='unresolved').reduce((n,r)=>n+r.count,0),
+        live_storage_warning:liveStorageError,
+        live_recipe_log:exportLive(live),
         items,
         recipes:recipes.recipes,
         unmatched_manual_recipes:recipes.unmatched_manual_recipes
@@ -550,7 +766,7 @@
     }
     await copyToClipboard(serialize(report));
     const complete=report.inventory_verified&&report.complexity_count===report.count;
-    const message=(complete?'Copied: ':'Partial inventory copied: ')+report.count+'/'+(report.expected_count??'?')+' concepts, '+report.complexity_count+' complexities, '+report.recipe_count+' recipes. Paste into ChatGPT with Ctrl+V.'+warning;
+    const message=(complete?'Copied: ':'Partial inventory copied: ')+report.count+'/'+(report.expected_count??'?')+' concepts, '+report.complexity_count+' complexities, '+report.recipe_count+' recipes ('+report.live_merge_count+' live merges). Paste into ChatGPT with Ctrl+V.'+warning;
     label(complete?'Copied '+report.count+' ✓':'Partial: '+report.count);
     show(message,complete?'complete':'partial');
     return {status:complete?'complete':'partial',count:report.count,expected:report.expected_count,message,copied:true};
@@ -577,5 +793,7 @@
     event.stopPropagation();
     void start();
   },true);
+  mount();
+  setInterval(mount, 900);
   GM_registerMenuCommand('Copy Concepts inventory',() => void start());
 })();
