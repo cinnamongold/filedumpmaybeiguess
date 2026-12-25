@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Concepts Inventory Copier
 // @namespace    https://github.com/cinnamongold/filedumpmaybeiguess/concepts-inventory-copier
-// @version      2.3.0
+// @version      2.4.0
 // @description  Copy verified inventory, complexity, and locally observed live recipes as JSON.
 // @match        https://conceptsgame.io/*
 // @match        https://www.conceptsgame.io/*
@@ -20,8 +20,8 @@
 (() => {
   'use strict';
   // A userscript may re-run after navigation; avoid duplicate listeners.
-  if (globalThis.__cicUserscriptV23Installed) return;
-  globalThis.__cicUserscriptV23Installed = true;
+  if (globalThis.__cicUserscriptV24Installed) return;
+  globalThis.__cicUserscriptV24Installed = true;
   GM_addStyle('#cic-copy-inventory {\n  display: block;\n  margin: 8px auto 0;\n  border: 1px solid #8290a355;\n  border-radius: 8px;\n  background: #8290a315;\n  color: inherit;\n  padding: 5px 11px;\n  font: 600 12px/1.4 system-ui, sans-serif;\n  cursor: pointer;\n  transition: background 140ms, opacity 140ms;\n}\n#cic-copy-inventory:hover { background: #8290a330; }\n#cic-copy-inventory:disabled { cursor: progress; opacity: .75; }\n#cic-copy-inventory:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }\n#cic-toast {\n  position: fixed;\n  left: 16px;\n  bottom: 16px;\n  z-index: 2147483647;\n  max-width: min(360px, calc(100vw - 32px));\n  padding: 12px 15px;\n  border: 1px solid #64748b;\n  border-radius: 12px;\n  background: #16202d;\n  color: #f1f5f9;\n  box-shadow: 0 8px 32px #0005;\n  font: 13px/1.5 system-ui, sans-serif;\n  white-space: pre-wrap;\n  pointer-events: none;\n}\n#cic-toast[data-level="complete"] { border-color: #22c55e; }\n#cic-toast[data-level="partial"] { border-color: #eab308; }\n#cic-toast[data-level="error"] { border-color: #f87171; }\n\n#cic-controls { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 8px 0 0; }\n#cic-controls #cic-copy-inventory, #cic-recipe-log { margin: 0; }\n#cic-recipe-log {\n  border: 1px solid #8290a355;\n  border-radius: 8px;\n  padding: 5px 9px;\n  color: inherit;\n  background: transparent;\n  font: 600 12px/1.4 system-ui,sans-serif;\n  cursor: pointer;\n}\n#cic-recipe-log:hover { background: #8290a330; }\n#cic-recipe-dialog {\n  position: fixed; inset: 0; margin: auto; width: min(500px, calc(100vw - 32px));\n  padding: 20px; border: 1px solid #8290a355; border-radius: 14px;\n  background: #18232f; color: #f4f6f8; box-shadow: 0 12px 50px #0007;\n  font: 14px/1.5 system-ui,sans-serif;\n}\n#cic-recipe-dialog::backdrop { background: #0007; }\n#cic-recipe-dialog h2 { font-size: 19px; font-weight: 700; margin: 0 0 6px; }\n#cic-recipe-dialog p { color: #cbd5e1; margin: 0 0 12px; }\n#cic-recipe-dialog textarea { box-sizing:border-box;width:100%;resize:vertical;padding:10px;border-radius:8px;border:1px solid #526377;background:#0f1720;color:#fff;font:13px/1.6 ui-monospace,monospace; }\n#cic-recipe-dialog .cic-dialog-buttons { display:flex;justify-content:flex-end;gap:8px;margin-top:12px; }\n#cic-recipe-dialog button { border:1px solid #526377;border-radius:8px;padding:7px 12px;background:#29394a;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer; }\n#cic-recipe-dialog button:last-child { background:#60c4a7;color:#10251e;border-color:#60c4a7; }\n#cic-recipe-dialog [role=status] { color:#fda4af; }\n');
 
   // Recipe discovery stays bounded to game UI props; no requests or cookie reads.
@@ -93,8 +93,9 @@
       }
       const seenRecipe=new WeakSet();
       let recipeBudget=15000;
+      const deadline=Date.now()+28;
       function recipeWalk(value,context=null,depth=0) {
-        if (!value || typeof value!=='object' || depth>7 || recipeBudget--<=0 || seenRecipe.has(value))return;
+        if (!value || typeof value!=='object' || depth>7 || Date.now()>deadline || recipeBudget--<=0 || seenRecipe.has(value))return;
         seenRecipe.add(value);
         if(Array.isArray(value)) {
           // A pair under an explicit result-keyed recipe collection.
@@ -104,7 +105,7 @@
         }
         if(isMap(value)) {
           for(const [k,v] of value){
-            if(recipeBudget<=0)break;
+            if(recipeBudget<=0||Date.now()>deadline)break;
             if(typeof k==='string'){
               const p=k.split(/\s*[,|:+]\s*/);
               if(p.length===2&&resolve(p[0])&&resolve(p[1]))add(p[0],p[1],v);
@@ -117,7 +118,7 @@
         const ownResult=resultFields.map(k=>resolve(own(value,k))).find(Boolean)||context;
         explicit(value,ownResult);
         for(const k of nativeKeys(value)) {
-          if(recipeBudget<=0)break;
+          if(recipeBudget<=0||Date.now()>deadline)break;
           const v=own(value,k);
           const pair=k.split(/\s*[,|:+]\s*/);
           if(pair.length===2&&resolve(pair[0])&&resolve(pair[1]))add(pair[0],pair[1],v);
@@ -145,18 +146,18 @@
       let budget=20000;
       const seen=new WeakSet();
       function walk(obj,depth=0){
-        if(!obj||typeof obj!=='object'||depth>10||budget--<=0||seen.has(obj))return;
+        if(!obj||typeof obj!=='object'||depth>10||Date.now()>deadline||budget--<=0||seen.has(obj))return;
         seen.add(obj);
         if(isMap(obj)){
-          for(const v of obj.values()){if(budget<=0)break;walk(v,depth+1);}
+          for(const v of obj.values()){if(budget<=0||Date.now()>deadline)break;walk(v,depth+1);}
           return;
         }
-        if(Array.isArray(obj)){for(const v of obj.slice(0,12000)){if(budget<=0)break;walk(v,depth+1);}return;}
+        if(Array.isArray(obj)){for(const v of obj.slice(0,12000)){if(budget<=0||Date.now()>deadline)break;walk(v,depth+1);}return;}
         if(!plain(obj))return;
         explicit(obj,null);
         const context=resolve(own(obj,'conceptId'))||resolve(own(obj,'id'));
         for(const k of nativeKeys(obj)) {
-          if(budget<=0)break;
+          if(budget<=0||Date.now()>deadline)break;
           // Don't traverse renderer links or event callbacks.
           if(['return','child','sibling','alternate','stateNode','_owner','dependencies','ref','queue'].includes(k))continue;
           const value=own(obj,k);
@@ -178,7 +179,7 @@
   const frame = () => new Promise(resolve => {
     let settled = false;
     const finish = () => { if (!settled) { settled = true; clearTimeout(timer); resolve(); } };
-    const timer = setTimeout(finish, 100);
+    const timer = setTimeout(finish, 45);
     requestAnimationFrame(finish);
   });
   async function settle(delay = 0) {
@@ -275,15 +276,15 @@
   // hundreds of virtual-list mutations per scroll.
   // Mount only after the live tracker has initialized.
 
-  async function sweep(side, withComplexity, delay = 0, fraction = .78) {
+  async function sweep(side, withComplexity, delay = 0, fraction = .99) {
     const entries = new Map();
     let el = list(side);
     if (!el) throw new Error('Open the Knowledge list first.');
     if (!el.clientHeight) throw new Error('Open the Knowledge sidebar first.');
-    el.scrollTop = 0;
-    await settle(delay);
-    capture(el, entries, withComplexity);
     const expected = total(side);
+    capture(el, entries, withComplexity);
+    if(entries.size===expected)return entries;
+    if(el.scrollTop>0){el.scrollTop=0;await settle(delay);capture(el,entries,withComplexity);}
     let steps = 0;
     while (steps++ < 3000) {
       if (!el.isConnected || sidebar() !== side) throw new Error('Knowledge list changed. Try copying again.');
@@ -293,15 +294,157 @@
       if (here >= max - 1) break;
       const next = Math.min(max, here + Math.max(24, Math.floor(el.clientHeight * fraction)));
       el.scrollTop = next;
-      await settle(delay);
+      const oldSize=entries.size;
+      if(delay)await settle(delay);else await frame();
       capture(el, entries, withComplexity);
+      // React may commit virtualization one frame after the scroll event.
+      if(!delay&&entries.size===oldSize){await frame();capture(el,entries,withComplexity);}
       label(expected === null ? 'Copying ' + entries.size + '…' : 'Copying ' + entries.size + '/' + expected + '…', true);
       if (el.scrollTop <= here) break;
     }
-    await settle(delay);
-    capture(el, entries, withComplexity);
+    if(entries.size!==expected){await frame();capture(el, entries, withComplexity);}
     return entries;
   }
+  // Optional fast path for the virtual list's own data. Never trust an
+  // uncalibrated React prop: compare every ID/name/best complexity with a
+  // complete UI scan first, then read the *current* data on each click.
+  // Any shape/count/name disagreement falls back to the real sidebar.
+  let calibrated=null;
+  const ownValue=(obj,key)=>{
+    if(!obj||typeof obj!=='object')return undefined;
+    const d=Object.getOwnPropertyDescriptor(obj,key);
+    return d&&'value' in d?d.value:undefined;
+  };
+  const firstValue=(obj,keys)=>{for(const key of keys){const v=ownValue(obj,key);if(v!==undefined&&v!==null)return v;}};
+  const plausibleId=v=>(typeof v==='string'||typeof v==='number')&&/^\d+$/.test(String(v));
+  function directRow(row,key){
+    if(!row||typeof row!=='object')return null;
+    if(Array.isArray(row)){
+      if(row.length===3&&plausibleId(row[0]))return directRow({id:row[0],name:row[1],complexity:row[2]});
+      if(row.length===2&&plausibleId(key))return directRow({id:key,name:row[0],complexity:row[1]});
+      return null;
+    }
+    let inner=firstValue(row,['concept','item','data','entry','knowledge','info'])||row;
+    if(!inner||typeof inner!=='object')inner=row;
+    const id=firstValue(row,['conceptId','concept_id','id'])??firstValue(inner,['conceptId','concept_id','id'])??key;
+    const name=firstValue(row,['name','label','text','conceptName'])??firstValue(inner,['name','label','text','conceptName']);
+    const fields=['bestComplexity','best_complexity','boardComplexity','board_complexity','myComplexity','complexity'];
+    const complexity=firstValue(row,fields)??firstValue(inner,fields);
+    if(!plausibleId(id)||typeof name!=='string'||!clean(name)||
+      !/^\d+$/.test(String(complexity))||!Number.isSafeInteger(Number(complexity))||Number(complexity)<1)return null;
+    return {id:String(id),name:clean(name),complexity:Number(complexity)};
+  }
+  function candidateRows(obj,count){
+    if(!obj||typeof obj!=='object')return null;
+    let pairs;
+    if(Array.isArray(obj)){
+      if(obj.length!==count)return null;
+      pairs=obj.map(x=>Array.isArray(x)&&x.length===2&&plausibleId(x[0])?[x[0],x[1]]:[undefined,x]);
+    }else if(Object.prototype.toString.call(obj)==='[object Map]'){
+      if(obj.size!==count)return null;pairs=Array.from(obj.entries());
+    }else{
+      const keys=Object.keys(obj);
+      if(keys.length!==count||!keys.every(plausibleId))return null;
+      pairs=keys.map(k=>[k,ownValue(obj,k)]);
+    }
+    const entries=new Map();
+    for(const [key,row] of pairs){const item=directRow(row,key);if(!item||entries.has(item.id))return null;entries.set(item.id,item);}
+    return entries;
+  }
+  function matchingEntries(candidate,observed,complexity){
+    for(const [id,item] of observed){
+      const found=candidate.get(id);
+      if(!found||found.name!==item.name||(complexity&&found.complexity!==item.complexity))return false;
+    }
+    return true;
+  }
+  function uiCandidates(side,expected,observed,wanted=null){
+    if(!Number.isInteger(expected)||expected<1||!observed.size)return [];
+    try{
+      const doc=(typeof unsafeWindow!=='undefined'?unsafeWindow:window).document;
+      const pageSide=doc.querySelector('#sidebar');
+      if(!pageSide)return [];
+      const pageList=pageSide.querySelector('.overflow-y-scroll.overflow-x-hidden');
+      const pageChip=pageSide.querySelector('[data-concept-id]');
+      const roots=[['sidebar',pageSide],['list',pageList],['chip',pageChip]];
+      const matches=[],seen=new WeakMap(),deadline=Date.now()+35;
+      let budget=950;
+      // Limit the walk to Knowledge/UI data-bearing props, not application
+      // globals, arbitrary hooks, network state, credential or account data.
+      const dataKey=/^(?:items?|concepts?|knowledge|inventory|entries|rows?|data|values?|list|filtered(?:Items|Concepts|Knowledge|Data|Rows)|sorted(?:Items|Concepts|Knowledge|Data|Rows)|all(?:Items|Concepts|Knowledge)|known(?:Items|Concepts)|board(?:Data|Concepts|Knowledge)?|[a-z]*concept(?:s|List|Map|Entries|Data|Items|Rows|sById)|[a-z]*knowledge(?:Map|List|Data|Items|Entries)?|itemData|props|initialData|state|memoizedState|next)$/i;
+      function walk(obj,path,depth){
+        if(!obj||typeof obj!=='object'||depth>6||budget--<=0||Date.now()>deadline)return;
+        if(wanted&&!wanted.startsWith(path)&&!path.startsWith(wanted))return;
+        if(wanted&&path===wanted){
+          const rows=candidateRows(obj,expected);
+          if(rows&&matchingEntries(rows,observed,false))matches.push({path,rows});
+          return;
+        }
+        if(!wanted){
+          const rows=candidateRows(obj,expected);
+          if(rows&&matchingEntries(rows,observed,false))matches.push({path,rows});
+          if(seen.has(obj))return;
+          seen.set(obj,path);
+        }
+        if(Array.isArray(obj)){
+          // React useMemo stores [value, dependencies]. Inspect the value only.
+          if(obj.length===2&&/\/(?:memoizedState|state)$/.test(path))walk(obj[0],path+'/value',depth+1);
+          return;
+        }
+        if(Object.prototype.toString.call(obj)==='[object Map]')return;
+        for(const k of Object.keys(obj)){
+          if(!dataKey.test(k))continue;
+          walk(ownValue(obj,k),path+'/'+k,depth+1);
+        }
+      }
+      for(const [name,el] of roots){
+        if(!el)continue;
+        for(const k of Object.keys(el)){
+          if(k.startsWith('__reactProps$'))walk(ownValue(el,k),name+'/props',0);
+          if(k.startsWith('__reactFiber$')){
+            let f=ownValue(el,k);
+            let top=f,hops=0;
+            while(ownValue(top,'return')&&hops++<100)top=ownValue(top,'return');
+            const committed=ownValue(ownValue(top,'stateNode'),'current');
+            if(committed&&committed!==top){
+              const alternate=ownValue(f,'alternate');
+              if(!alternate)continue;
+              let altTop=alternate,altHops=0;
+              while(ownValue(altTop,'return')&&altHops++<100)altTop=ownValue(altTop,'return');
+              if(altTop!==committed)continue;
+              f=alternate;
+            }
+            for(let i=0;f&&i<20;i++,f=ownValue(f,'return')){
+              walk(ownValue(f,'memoizedProps'),name+'/fiber'+i+'/props',0);
+              // Only the explicit memoized value chain of the component.
+              walk(ownValue(f,'memoizedState'),name+'/fiber'+i+'/state',0);
+            }
+          }
+        }
+      }
+      return matches;
+    }catch{return [];}
+  }
+  function tryDirect(side){
+    if(!calibrated||calibrated.key!==boardKey())return null;
+    const count=total(side),observed=new Map(),container=list(side);
+    if(!container)return null;
+    capture(container,observed,false);
+    const hits=uiCandidates(side,count,observed,calibrated.path);
+    if(hits.length!==1||total(side)!==count)return null;
+    return hits[0].rows;
+  }
+  function calibrateDirect(side,entries){
+    if(!entries.size||Array.from(entries.values()).some(x=>x.complexity===null))return;
+    const visibleRows=new Map(),container=list(side);
+    if(!container)return;
+    capture(container,visibleRows,true);
+    const hits=uiCandidates(side,entries.size,visibleRows);
+    const match=hits.find(h=>matchingEntries(h.rows,entries,true));
+    if(match)calibrated={key:boardKey(),path:match.path};
+    else calibrated=null;
+  }
+
   // Toggle the real game's Complexity display temporarily, rather than
   // estimating complexity from names or confusing it with Distance to best.
   const visible = el => !!el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
@@ -315,7 +458,7 @@
   }
   async function until(fn,timeout=2200) {
     const start=Date.now();
-    while(Date.now()-start<timeout) { const value=fn(); if(value)return value; await pause(35); }
+    while(Date.now()-start<timeout) { const value=fn(); if(value)return value; await frame(); }
     return null;
   }
   async function openSettings(side) {
@@ -328,7 +471,7 @@
   }
   async function closeSettings() {
     const close=closeControl();
-    if(close) {close.click();await settle(100);}
+    if(close) {close.click();await frame();}
   }
   function styleKey(el) {
     const text=el?.textContent||'';
@@ -623,10 +766,17 @@
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     document.body.append(dialog);dialog.showModal();input.focus();
   }
+  let pageRecipeCache=null;
   async function pageRecipes(items){
-    // Read only recipe-shaped data reachable from this game's UI; if sandbox
-    // isolation or a site update hides it, return an empty list.
-    try { return extractPageRecipes(items); } catch { return []; }
+    const key=boardKey(),now=Date.now();
+    if(pageRecipeCache?.key===key&&now-pageRecipeCache.time<30000)return pageRecipeCache.rows;
+    try{
+      const rows=extractPageRecipes(items);
+      const old=pageRecipeCache?.key===key?pageRecipeCache.rows:[];
+      const map=new Map([...old,...rows].map(r=>[JSON.stringify([r.ingredients,r.result]),r]));
+      pageRecipeCache={key,time:now,rows:[...map.values()]};
+      return pageRecipeCache.rows;
+    }catch{return pageRecipeCache?.key===key?pageRecipeCache.rows:[];}
   }
   function combineRecipes(items, auto, manual, live=[]){
     const ids=new Set(items.map(x=>x.id)), byName=new Map();
@@ -646,20 +796,48 @@
     }
     return {recipes:[...map.values()].sort((a,b)=>a.result.localeCompare(b.result)),unmatched_manual_recipes:unmatched};
   }
+  function compactId(id){
+    const n=Number(id);
+    return Number.isSafeInteger(n)&&String(n)===String(id)?n:String(id);
+  }
+  function compactReport(report){
+    const known=new Map(report.items.map(x=>[x.id,x.name])),extra=new Map();
+    const live=report.live_recipe_log,base=live.reduce((min,r)=>{const n=Date.parse(r.first_seen);return Number.isFinite(n)?Math.min(min,n):min;},Infinity);
+    const baseTime=Number.isFinite(base)?base:null;
+    const time=t=>{const n=Date.parse(t);return baseTime!==null&&Number.isFinite(n)?n-baseTime:t;};
+    const observed=[],unresolved=[];
+    for(const r of live){
+      for(const x of [...r.ingredients,...(r.result?[r.result]:[])])if(!known.has(x.id)||known.get(x.id)!==x.name)extra.set(x.id,x.name);
+      const a=compactId(r.ingredients[0].id),b=compactId(r.ingredients[1].id);
+      const first=time(r.first_seen),last=time(r.last_seen);
+      const row=[a,b,r.result?compactId(r.result.id):(r.reason||'unknown'),r.count,first];
+      if(last!==first)row.push(last);
+      (r.status==='observed'?observed:unresolved).push(row);
+    }
+    // Keep manual/page-state provenance even if a recipe also appears in live.
+    const other=report.recipes.filter(r=>r.source!=='live-observed').map(r=>[...r.ingredients.map(compactId),compactId(r.result),r.source]);
+    const compact={
+      schema:'concepts-compact-v3',
+      at:report.exported_at,
+      expected:report.expected_count,
+      verified:report.inventory_verified,
+      via:report.inventory_method||'scan',
+      note:'Live rows observed; unresolved is not failure. Milliseconds relative to timeBase; omitted lastMs=firstMs.',
+      'items[id,name,bestComplexity]':report.items.map(x=>[compactId(x.id),x.name,x.complexity]),
+      ...(baseTime!==null?{timeBase:new Date(baseTime).toISOString()}:{}),
+      'live[a,b,result,count,firstMs,lastMs?]':observed
+    };
+    if(unresolved.length)compact['unresolved[a,b,reason,count,firstMs,lastMs?]']=unresolved;
+    if(other.length)compact['otherRecipes[a,b,result,source]']=other;
+    if(extra.size)compact['extra[id,name]']=[...extra].map(([id,name])=>[compactId(id),name]);
+    if(report.unmatched_manual_recipes.length)compact['unmatchedManual[aName,bName,resultName]']=report.unmatched_manual_recipes.map(r=>[...r.ingredients,r.result]);
+    if(report.live_storage_warning)compact.storageWarning=true;
+    return compact;
+  }
   function serialize(report){
-    // Legal, human-readable JSON; one row per line for convenient file parsing.
-    const lines=['{'];
-    const entries=Object.entries(report);
-    entries.forEach(([key,value],i)=>{
-      const comma=i===entries.length-1?'':',';
-      if(Array.isArray(value)){
-        lines.push('  '+JSON.stringify(key)+': [');
-        value.forEach((row,j)=>lines.push('    '+JSON.stringify(row)+(j===value.length-1?'':',')));
-        lines.push('  ]'+comma);
-      }else lines.push('  '+JSON.stringify(key)+': '+JSON.stringify(value)+comma);
-    });
-    lines.push('}');
-    return lines.join('\n')+'\n';
+    // Self-describing tuples, numeric IDs, timestamp offsets from timeBase.
+    // Omitted lastMs equals firstMs; unresolved rows are not failed recipes.
+    return JSON.stringify(compactReport(report));
   }
   async function copyToClipboard(text) {
     // Tampermonkey's API is not dependent on short-lived click activation.
@@ -702,74 +880,70 @@
     if (!ok) throw new Error('Clipboard unavailable. Keep Concepts active and try again.');
   }
   async function run() {
-    const side = sidebar();
-    if (!side) throw new Error('Open your Concepts board first.');
-    const input = $('#concept-search', side);
-    const oldSearch = input?.value || '';
-    const oldScroll = list(side)?.scrollTop || 0;
+    const side=sidebar();
+    if(!side)throw new Error('Open your Concepts board first.');
+    const input=$('#concept-search',side);
+    const oldSearch=input?.value||'',oldScroll=list(side)?.scrollTop||0;
     const style={enabled:false,changed:false,original:null,preexisting:false};
-    let cleared = false, report = null, warning='';
-    try {
-      await enableComplexity(side,style);
-      if (oldSearch) {
-        setSearch(input, '');
-        cleared = true;
-        await settle(300);
-        if (input.value !== '') throw new Error('Clear the Knowledge search and try again.');
+    let cleared=false,scanned=false,report=null,warning='',message='';
+    const manualPromise=readLog();
+    try{
+      let entries=!oldSearch?tryDirect(side):null;
+      let after=total(side),verified=!!entries,method=entries?'ui-data':'scan';
+      if(!entries){
+        scanned=true;
+        await enableComplexity(side,style);
+        if(oldSearch){
+          setSearch(input,'');cleared=true;await settle(300);
+          if(input.value!=='')throw new Error('Clear the Knowledge search and try again.');
+        }
+        const before=total(side);
+        entries=await sweep(side,style.enabled);
+        after=total(side);
+        verified=before!==null&&before===after&&entries.size===after;
+        if(!verified||(style.enabled&&[...entries.values()].some(x=>x.complexity===null))){
+          const retryBefore=total(side);
+          const retry=await sweep(side,style.enabled,25,.66);
+          const retryAfter=total(side);
+          const retryVerified=retryBefore!==null&&retryBefore===retryAfter&&retry.size===retryAfter;
+          if(retryVerified||!verified){entries=retry;after=retryAfter;verified=retryVerified;}
+        }
+        if(verified&&style.enabled)calibrateDirect(side,entries);
       }
-      const before = total(side);
-      let entries = await sweep(side,style.enabled);
-      let after = total(side);
-      let verified = before !== null && before === after && entries.size === after;
-      if(!verified || (style.enabled && [...entries.values()].some(x=>x.complexity===null))){
-        const retryBefore = total(side);
-        const retry = await sweep(side,style.enabled,35,.55);
-        const retryAfter = total(side);
-        const retryVerified=retryBefore!==null&&retryBefore===retryAfter&&retry.size===retryAfter;
-        // Prefer a complete fresh pass; don't combine potentially stale membership.
-        if(retryVerified || !verified){entries=retry;after=retryAfter;verified=retryVerified;}
-      }
-      if (!entries.size) throw new Error('No concepts found. Open Knowledge and try again.');
+      if(!entries.size)throw new Error('No concepts found. Open Knowledge and try again.');
       const items=[...entries.values()].sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'}));
       const complexities=items.filter(x=>x.complexity!==null).length;
-      label('Reading recipes…',true);
-      const auto=await pageRecipes(items), manual=await readLog();
-      await liveWrites;
-      const live=await readLive();
+      label('Copying recipes…',true);
+      const [auto,manual,live]=await Promise.all([pageRecipes(items),manualPromise,liveWrites.then(()=>readLive())]);
       const recipes=combineRecipes(items,auto,manual,live);
+      // Multiple players may change the Knowledge list during collection.
+      if(total(side)!==after)verified=false;
       report={
-        schema:'concepts-inventory-v2',
-        exported_at:new Date().toISOString(),
-        count:items.length,
-        expected_count:after,
-        inventory_verified:verified,
-        complexity_count:complexities,
-        complexity_definition:'Board best complexity shown by Concepts; null means unavailable.',
-        recipe_count:recipes.recipes.length,
-        recipe_note:'Ingredients and result reference item IDs. Page-state recipes are best effort. Manual recipes are user-confirmed. Live-observed recipes are inferred from the two loading board instances being replaced by one nearby result. Unresolved attempts are not confirmed failures.',
+        exported_at:new Date().toISOString(),count:items.length,expected_count:after,inventory_verified:verified,
+        inventory_method:method,complexity_count:complexities,recipe_count:recipes.recipes.length,
         live_merge_count:live.filter(r=>r.status==='observed').reduce((n,r)=>n+r.count,0),
         live_unresolved_count:live.filter(r=>r.status==='unresolved').reduce((n,r)=>n+r.count,0),
-        live_storage_warning:liveStorageError,
-        live_recipe_log:exportLive(live),
-        items,
-        recipes:recipes.recipes,
-        unmatched_manual_recipes:recipes.unmatched_manual_recipes
+        live_storage_warning:liveStorageError,live_recipe_log:exportLive(live),items,
+        recipes:recipes.recipes,unmatched_manual_recipes:recipes.unmatched_manual_recipes
       };
-    }finally {
-      try {await restoreStyle(side,style);}catch{warning=' Display preference could not be restored automatically.';}
-      if (cleared && input.isConnected) {
-        setSearch(input, oldSearch);
-        await settle(300);
+      const payload=serialize(report);
+      await copyToClipboard(payload);
+      const complete=verified&&complexities===items.length;
+      message=(complete?'Copied: ':'Partial inventory copied: ')+items.length+'/'+(after??'?')+' concepts, '+complexities+' complexities, '+recipes.recipes.length+' recipes ('+report.live_merge_count+' live merges). Paste into ChatGPT with Ctrl+V.';
+      label(complete?'Copied '+items.length+' ✓':'Partial: '+items.length);
+      // Clipboard is delivered before the nonessential UI restoration.
+      show(message,complete?'complete':'partial');
+    }finally{
+      if(scanned){
+        try{await restoreStyle(side,style);}catch{warning=' Display preference could not be restored automatically.';}
+        if(cleared&&input.isConnected){setSearch(input,oldSearch);await frame();}
+        const restored=list(side);
+        if(restored?.isConnected&&restored.scrollTop!==oldScroll)restored.scrollTop=oldScroll;
       }
-      const restored = list(side);
-      if (restored?.isConnected) restored.scrollTop = oldScroll;
     }
-    await copyToClipboard(serialize(report));
     const complete=report.inventory_verified&&report.complexity_count===report.count;
-    const message=(complete?'Copied: ':'Partial inventory copied: ')+report.count+'/'+(report.expected_count??'?')+' concepts, '+report.complexity_count+' complexities, '+report.recipe_count+' recipes ('+report.live_merge_count+' live merges). Paste into ChatGPT with Ctrl+V.'+warning;
-    label(complete?'Copied '+report.count+' ✓':'Partial: '+report.count);
-    show(message,complete?'complete':'partial');
-    return {status:complete?'complete':'partial',count:report.count,expected:report.expected_count,message,copied:true};
+    if(warning)show(message+warning,'partial');
+    return {status:complete?'complete':'partial',count:report.count,expected:report.expected_count,message:message+warning,copied:true};
   }
   function start() {
     if (running) return running;
