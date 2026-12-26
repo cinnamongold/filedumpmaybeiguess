@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Concepts Inventory Copier
 // @namespace    https://github.com/cinnamongold/filedumpmaybeiguess/concepts-inventory-copier
-// @version      2.4.0
-// @description  Copy verified inventory, complexity, and locally observed live recipes as JSON.
+// @version      2.5.0
+// @description  Copy a compact Concepts inventory, just the changes, or a full timestamped recipe log.
 // @match        https://conceptsgame.io/*
 // @match        https://www.conceptsgame.io/*
 // @run-at       document-idle
@@ -20,9 +20,102 @@
 (() => {
   'use strict';
   // A userscript may re-run after navigation; avoid duplicate listeners.
-  if (globalThis.__cicUserscriptV24Installed) return;
-  globalThis.__cicUserscriptV24Installed = true;
-  GM_addStyle('#cic-copy-inventory {\n  display: block;\n  margin: 8px auto 0;\n  border: 1px solid #8290a355;\n  border-radius: 8px;\n  background: #8290a315;\n  color: inherit;\n  padding: 5px 11px;\n  font: 600 12px/1.4 system-ui, sans-serif;\n  cursor: pointer;\n  transition: background 140ms, opacity 140ms;\n}\n#cic-copy-inventory:hover { background: #8290a330; }\n#cic-copy-inventory:disabled { cursor: progress; opacity: .75; }\n#cic-copy-inventory:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }\n#cic-toast {\n  position: fixed;\n  left: 16px;\n  bottom: 16px;\n  z-index: 2147483647;\n  max-width: min(360px, calc(100vw - 32px));\n  padding: 12px 15px;\n  border: 1px solid #64748b;\n  border-radius: 12px;\n  background: #16202d;\n  color: #f1f5f9;\n  box-shadow: 0 8px 32px #0005;\n  font: 13px/1.5 system-ui, sans-serif;\n  white-space: pre-wrap;\n  pointer-events: none;\n}\n#cic-toast[data-level="complete"] { border-color: #22c55e; }\n#cic-toast[data-level="partial"] { border-color: #eab308; }\n#cic-toast[data-level="error"] { border-color: #f87171; }\n\n#cic-controls { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 8px 0 0; }\n#cic-controls #cic-copy-inventory, #cic-recipe-log { margin: 0; }\n#cic-recipe-log {\n  border: 1px solid #8290a355;\n  border-radius: 8px;\n  padding: 5px 9px;\n  color: inherit;\n  background: transparent;\n  font: 600 12px/1.4 system-ui,sans-serif;\n  cursor: pointer;\n}\n#cic-recipe-log:hover { background: #8290a330; }\n#cic-recipe-dialog {\n  position: fixed; inset: 0; margin: auto; width: min(500px, calc(100vw - 32px));\n  padding: 20px; border: 1px solid #8290a355; border-radius: 14px;\n  background: #18232f; color: #f4f6f8; box-shadow: 0 12px 50px #0007;\n  font: 14px/1.5 system-ui,sans-serif;\n}\n#cic-recipe-dialog::backdrop { background: #0007; }\n#cic-recipe-dialog h2 { font-size: 19px; font-weight: 700; margin: 0 0 6px; }\n#cic-recipe-dialog p { color: #cbd5e1; margin: 0 0 12px; }\n#cic-recipe-dialog textarea { box-sizing:border-box;width:100%;resize:vertical;padding:10px;border-radius:8px;border:1px solid #526377;background:#0f1720;color:#fff;font:13px/1.6 ui-monospace,monospace; }\n#cic-recipe-dialog .cic-dialog-buttons { display:flex;justify-content:flex-end;gap:8px;margin-top:12px; }\n#cic-recipe-dialog button { border:1px solid #526377;border-radius:8px;padding:7px 12px;background:#29394a;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer; }\n#cic-recipe-dialog button:last-child { background:#60c4a7;color:#10251e;border-color:#60c4a7; }\n#cic-recipe-dialog [role=status] { color:#fda4af; }\n');
+  if (globalThis.__cicUserscriptV25Installed) return;
+  globalThis.__cicUserscriptV25Installed = true;
+  GM_addStyle(`#cic-copy-inventory {
+  display: block;
+  margin: 8px auto 0;
+  border: 1px solid #8290a355;
+  border-radius: 8px;
+  background: #8290a315;
+  color: inherit;
+  padding: 5px 11px;
+  font: 600 12px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 140ms, opacity 140ms;
+}
+#cic-copy-inventory:hover { background: #8290a330; }
+#cic-copy-inventory:disabled { cursor: progress; opacity: .75; }
+#cic-copy-inventory:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+#cic-toast {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 12px 15px;
+  border: 1px solid #64748b;
+  border-radius: 12px;
+  background: #16202d;
+  color: #f1f5f9;
+  box-shadow: 0 8px 32px #0005;
+  font: 13px/1.5 system-ui, sans-serif;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+#cic-toast[data-level="complete"] { border-color: #22c55e; }
+#cic-toast[data-level="partial"] { border-color: #eab308; }
+#cic-toast[data-level="error"] { border-color: #f87171; }
+
+#cic-controls { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 8px 0 0; }
+#cic-controls #cic-copy-inventory, #cic-recipe-log { margin: 0; }
+#cic-recipe-log {
+  border: 1px solid #8290a355;
+  border-radius: 8px;
+  padding: 5px 9px;
+  color: inherit;
+  background: transparent;
+  font: 600 12px/1.4 system-ui,sans-serif;
+  cursor: pointer;
+}
+#cic-recipe-log:hover { background: #8290a330; }
+#cic-recipe-dialog {
+  position: fixed; inset: 0; margin: auto; width: min(500px, calc(100vw - 32px));
+  padding: 20px; border: 1px solid #8290a355; border-radius: 14px;
+  background: #18232f; color: #f4f6f8; box-shadow: 0 12px 50px #0007;
+  font: 14px/1.5 system-ui,sans-serif;
+}
+#cic-recipe-dialog::backdrop { background: #0007; }
+#cic-recipe-dialog h2 { font-size: 19px; font-weight: 700; margin: 0 0 6px; }
+#cic-recipe-dialog p { color: #cbd5e1; margin: 0 0 12px; }
+#cic-recipe-dialog textarea { box-sizing:border-box;width:100%;resize:vertical;padding:10px;border-radius:8px;border:1px solid #526377;background:#0f1720;color:#fff;font:13px/1.6 ui-monospace,monospace; }
+#cic-recipe-dialog .cic-dialog-buttons { display:flex;justify-content:flex-end;gap:8px;margin-top:12px; }
+#cic-recipe-dialog button { border:1px solid #526377;border-radius:8px;padding:7px 12px;background:#29394a;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer; }
+#cic-recipe-dialog button:last-child { background:#60c4a7;color:#10251e;border-color:#60c4a7; }
+#cic-recipe-dialog [role=status] { color:#fda4af; }
+
+#sidebar [data-cic-viewport] {
+  flex: none !important;
+  height: var(--cic-height) !important;
+  min-height: var(--cic-height) !important;
+  max-height: var(--cic-height) !important;
+  margin-bottom: calc(-1 * var(--cic-extra)) !important;
+  clip-path: inset(0 0 var(--cic-extra) 0) !important;
+  scroll-behavior: auto !important;
+  overflow-anchor: none;
+}
+#cic-controls { flex-wrap:wrap; gap:4px; container-type:inline-size; width:100%; }
+@container (max-width: 314px) {
+  #cic-controls #cic-recipe-log { font-size:0; }
+  #cic-controls #cic-recipe-log::after { content:attr(data-short); font:600 12px/1.4 system-ui,sans-serif; }
+}
+@container (max-width: 272px) {
+  #cic-controls #cic-copy-inventory { font-size:0; }
+  #cic-controls #cic-copy-inventory::after { content:attr(data-short); font:600 12px/1.4 system-ui,sans-serif; }
+}
+#cic-controls button { white-space:nowrap; padding:5px 7px; }
+#cic-controls #cic-changes {
+  border:1px solid #8290a355;
+  border-radius:8px;
+  background:transparent;
+  color:inherit;
+  font:600 12px/1.4 system-ui,sans-serif;
+  cursor:pointer;
+}
+#cic-controls #cic-changes:hover { background:#8290a330; }
+#cic-controls #cic-changes:disabled { cursor:progress; opacity:.75; }
+#cic-changes:focus-visible, #cic-recipe-log:focus-visible { outline:2px solid #60a5fa; outline-offset:2px; }
+`);
 
   // Recipe discovery stays bounded to game UI props; no requests or cookie reads.
   const extractPageRecipes = (() => {
@@ -174,18 +267,18 @@
   const BUTTON_ID = 'cic-copy-inventory';
   let running = null, toastTimer = null, buttonTimer = null;
   const $ = (selector, root = document) => root.querySelector(selector);
+  // Reuse one collator instead of constructing one per sort comparison.
+  const compareNames = new Intl.Collator('en',{sensitivity:'base'}).compare;
   const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
-  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const frame = () => new Promise(resolve => {
     let settled = false;
     const finish = () => { if (!settled) { settled = true; clearTimeout(timer); resolve(); } };
     const timer = setTimeout(finish, 45);
     requestAnimationFrame(finish);
   });
-  async function settle(delay = 0) {
+  async function settle() {
     await frame();
     await frame();
-    if (delay) await pause(delay);
   }
   function sidebar() { return $('#sidebar'); }
   function total(side) {
@@ -209,7 +302,7 @@
       const id = chip.getAttribute('data-concept-id');
       const name = clean(chip.querySelector('span')?.textContent || chip.textContent);
       if (id && name && /^\d+$/.test(id)) {
-        const badge = [...chip.children].find(x => x.classList.contains('font-mono'));
+        const badge = withComplexity ? chip.querySelector(':scope > .font-mono') : null;
         const number = clean(badge?.textContent);
         const complexity = withComplexity && /^\d+$/.test(number) && Number(number)>=1 && Number.isSafeInteger(Number(number)) ? Number(number) : null;
         const previous = entries.get(id);
@@ -241,7 +334,11 @@
     const button = $('#' + BUTTON_ID);
     if (button) {
       button.textContent = text;
+      button.dataset.short=disabled?'Reading…':text==='Copy inventory'?'Copy':text.startsWith('Copied')?'Copied':text;
+      button.setAttribute('aria-label',text);
       button.disabled = disabled;
+      const changes=$('#cic-changes');
+      if(changes)changes.disabled=disabled;
     }
   }
   function mount() {
@@ -251,9 +348,11 @@
     const btn = document.createElement('button');
     btn.id = BUTTON_ID;
     btn.type = 'button';
-    btn.textContent = running ? 'Copying…' : 'Copy inventory (JSON)';
+    btn.textContent = running ? 'Copying…' : 'Copy inventory';
     btn.disabled = Boolean(running);
-    btn.title = 'Copy inventory, complexity and available recipes as JSON (Ctrl+Shift+Y)';
+    btn.dataset.short=running?'Reading…':'Copy';
+    btn.setAttribute('aria-label',btn.textContent);
+    btn.title = 'Copy all items, complexity and recipes (Ctrl+Shift+Y). Full logs are in the userscript menu.';
     btn.addEventListener('click', event => {
       event.preventDefault();
       event.stopPropagation();
@@ -266,9 +365,19 @@
     recipeBtn.type = 'button';
     recipeBtn.textContent = 'Recipe log';
     recipeBtn.dataset.liveCount = '';
+    recipeBtn.dataset.short='Log';
     recipeBtn.title = 'View automatically tracked combinations or add confirmed recipes';
     recipeBtn.addEventListener('click',event=>{ event.preventDefault(); event.stopPropagation(); if (!running) void editRecipes(); });
-    controls.append(btn,recipeBtn);
+    const changes=document.createElement('button');
+    changes.id='cic-changes';
+    changes.type='button';
+    changes.disabled=Boolean(running);
+    changes.textContent='Changes';
+    changes.title='Copy only changes since the last full inventory or patch in this tab. Paste in the same chat.';
+    changes.addEventListener('click',event=>{
+      event.preventDefault();event.stopPropagation();void start('changes');
+    });
+    controls.append(btn,changes,recipeBtn);
     header.append(controls);
     void refreshLiveCount();
   }
@@ -276,29 +385,122 @@
   // hundreds of virtual-list mutations per scroll.
   // Mount only after the live tracker has initialized.
 
-  async function sweep(side, withComplexity, delay = 0, fraction = .99) {
+  // Resolve as soon as React commits the requested change. The timer is an
+  // upper bound for missing updates, not a sleep between virtual pages.
+  function waitDOM(root, test, timeout, options = {childList:true,subtree:true,characterData:true,attributes:true}) {
+    const current=test();
+    if(current)return Promise.resolve(current);
+    return new Promise((resolve,reject)=>{
+      const finish=(value,error)=>{
+        observer.disconnect(); clearTimeout(timer);
+        if(error)reject(error);else resolve(value);
+      };
+      const observer=new MutationObserver(()=>{
+        try{const value=test();if(value)finish(value);}catch(error){finish(null,error);}
+      });
+      const timer=setTimeout(()=>finish(null),timeout);
+      observer.observe(root,options);
+    });
+  }
+  const rowChanges={subtree:true,childList:true,attributes:true,attributeFilter:['data-concept-id']};
+  const rowSelector='[data-concept-id]';
+  function windowKey(el){
+    const chips=el.querySelectorAll(rowSelector);
+    return chips.length+':'+chips[0]?.dataset.conceptId+':'+chips[chips.length-1]?.dataset.conceptId;
+  }
+  function assertBoard(side,key){
+    if(!onBoard()||!side.isConnected||sidebar()!==side||boardKey()!==key)
+      throw new Error('Board changed. Copy again on the current board.');
+  }
+  async function moveList(el,top){
+    if(Math.abs(el.scrollTop-top)<1)return;
+    const prev=windowKey(el);
+    el.scrollTop=top;
+    // Notify the list immediately. Browsers otherwise coalesce scroll events
+    // until the next paint. Native scroll remains available to deferred lists.
+    el.dispatchEvent(new Event('scroll'));
+    const updated=await waitDOM(el,()=>windowKey(el)!==prev&&el.querySelector(rowSelector),95,rowChanges);
+    if(!updated)await settle();
+  }
+
+  // Some Knowledge lists virtualize by clientHeight. Give the list a larger
+  // viewport for this read only, keeping the visible footprint unchanged.
+  // Fixed-height virtualizers get normal sized steps if they ignore the resize.
+  const fixedLists=new WeakSet();
+  async function quickSweep(side,withComplexity,key){
+    const el=list(side),expected=total(side),entries=new Map();
+    if(!el?.clientHeight)throw new Error('Open the Knowledge sidebar first.');
+    capture(el,entries,withComplexity);
+    if(entries.size===expected)return {entries,method:'visible'};
+    entries.clear();
+    const height=el.clientHeight;
+    let stride=height,expanded=false;
+    try{
+      await moveList(el,0);
+      assertBoard(side,key);
+      const original=el.querySelectorAll(rowSelector).length;
+      const taller=Math.min(24000,Math.ceil(el.scrollHeight+height),height*40);
+      if(original&&original<180&&taller>height*3&&!fixedLists.has(el)){
+        el.style.setProperty('--cic-height',taller+'px');
+        el.style.setProperty('--cic-extra',(taller-height)+'px');
+        el.setAttribute('data-cic-viewport','');
+        expanded=true;
+        el.dispatchEvent(new Event('scroll'));
+        const resized=await waitDOM(el,()=>el.querySelectorAll(rowSelector).length>original*1.5,70,rowChanges);
+        if(resized){
+          stride=el.clientHeight;
+        }else{
+          fixedLists.add(el);
+          resetViewport(el);expanded=false;
+        }
+      }
+      let pages=0;
+      // Read the larger window only after its own row count has changed.
+      while(++pages<=3000){
+        assertBoard(side,key);
+        if(!el.isConnected||total(side)!==expected)break;
+        capture(el,entries,withComplexity);
+        if(entries.size===expected)break;
+        const max=el.scrollHeight-el.clientHeight,here=el.scrollTop;
+        if(here>=max-1)break;
+        await moveList(el,Math.min(max,here+Math.max(1,Math.floor(stride*.96))));
+        if(el.scrollTop<=here)break;
+      }
+      return {entries,method:expanded?'batch':'scan'};
+    }finally{
+      if(expanded)resetViewport(el);
+    }
+  }
+  function resetViewport(el){
+    el.removeAttribute('data-cic-viewport');
+    el.style.removeProperty('--cic-height');
+    el.style.removeProperty('--cic-extra');
+  }
+
+  async function retrySweep(side, withComplexity, key) {
     const entries = new Map();
-    let el = list(side);
+    const el = list(side);
     if (!el) throw new Error('Open the Knowledge list first.');
     if (!el.clientHeight) throw new Error('Open the Knowledge sidebar first.');
     const expected = total(side);
     capture(el, entries, withComplexity);
     if(entries.size===expected)return entries;
-    if(el.scrollTop>0){el.scrollTop=0;await settle(delay);capture(el,entries,withComplexity);}
+    if(el.scrollTop>0){el.scrollTop=0;await settle();capture(el,entries,withComplexity);}
     let steps = 0;
     while (steps++ < 3000) {
-      if (!el.isConnected || sidebar() !== side) throw new Error('Knowledge list changed. Try copying again.');
+      assertBoard(side,key);
+      if (!el.isConnected) throw new Error('Knowledge list changed. Try copying again.');
       const max = Math.max(0, el.scrollHeight - el.clientHeight);
       const here = el.scrollTop;
       if (expected !== null && entries.size === expected) break;
       if (here >= max - 1) break;
-      const next = Math.min(max, here + Math.max(24, Math.floor(el.clientHeight * fraction)));
+      const next = Math.min(max, here + Math.max(24, Math.floor(el.clientHeight * .78)));
       el.scrollTop = next;
       const oldSize=entries.size;
-      if(delay)await settle(delay);else await frame();
+      await frame();
       capture(el, entries, withComplexity);
       // React may commit virtualization one frame after the scroll event.
-      if(!delay&&entries.size===oldSize){await frame();capture(el,entries,withComplexity);}
+      if(entries.size===oldSize){await frame();capture(el,entries,withComplexity);}
       label(expected === null ? 'Copying ' + entries.size + '…' : 'Copying ' + entries.size + '/' + expected + '…', true);
       if (el.scrollTop <= here) break;
     }
@@ -324,32 +526,50 @@
       if(row.length===2&&plausibleId(key))return directRow({id:key,name:row[0],complexity:row[1]});
       return null;
     }
-    let inner=firstValue(row,['concept','item','data','entry','knowledge','info'])||row;
+    let inner=firstValue(row,['concept','item','data','entry','knowledge','info','value','conceptData'])||row;
     if(!inner||typeof inner!=='object')inner=row;
-    const id=firstValue(row,['conceptId','concept_id','id'])??firstValue(inner,['conceptId','concept_id','id'])??key;
+    const id=firstValue(row,['conceptId','concept_id'])??firstValue(inner,['conceptId','concept_id','id'])??ownValue(row,'id')??key;
     const name=firstValue(row,['name','label','text','conceptName'])??firstValue(inner,['name','label','text','conceptName']);
-    const fields=['bestComplexity','best_complexity','boardComplexity','board_complexity','myComplexity','complexity'];
+    const fields=['bestComplexity','best_complexity','boardComplexity','board_complexity','myComplexity','localComplexity','userComplexity','personalComplexity','complexity'];
     const complexity=firstValue(row,fields)??firstValue(inner,fields);
     if(!plausibleId(id)||typeof name!=='string'||!clean(name)||
       !/^\d+$/.test(String(complexity))||!Number.isSafeInteger(Number(complexity))||Number(complexity)<1)return null;
     return {id:String(id),name:clean(name),complexity:Number(complexity)};
   }
   function candidateRows(obj,count){
+    // The virtualizer can receive a flat list, a map by ID, or arrays of
+    // groups/rows. A candidate needs a unique item for every Knowledge entry.
     if(!obj||typeof obj!=='object')return null;
-    let pairs;
-    if(Array.isArray(obj)){
-      if(obj.length!==count)return null;
-      pairs=obj.map(x=>Array.isArray(x)&&x.length===2&&plausibleId(x[0])?[x[0],x[1]]:[undefined,x]);
-    }else if(Object.prototype.toString.call(obj)==='[object Map]'){
-      if(obj.size!==count)return null;pairs=Array.from(obj.entries());
-    }else{
-      const keys=Object.keys(obj);
-      if(keys.length!==count||!keys.every(plausibleId))return null;
-      pairs=keys.map(k=>[k,ownValue(obj,k)]);
-    }
     const entries=new Map();
-    for(const [key,row] of pairs){const item=directRow(row,key);if(!item||entries.has(item.id))return null;entries.set(item.id,item);}
-    return entries;
+    let budget=4*count+64;
+    function collect(value,key,depth){
+      if(!value||typeof value!=='object'||depth>5||--budget<0)return false;
+      const item=directRow(value,key);
+      if(item){
+        if(entries.has(item.id)||entries.size>=count)return false;
+        entries.set(item.id,item);return true;
+      }
+      if(Array.isArray(value)){
+        if(value.length===2&&plausibleId(value[0]))return collect(value[1],value[0],depth+1);
+        if(value.length>count+32)return false;
+        for(const child of value)if(!collect(child,undefined,depth+1))return false;
+        return true;
+      }
+      if(Object.prototype.toString.call(value)==='[object Map]'){
+        if(value.size>count)return false;
+        for(const [k,v] of value)if(!collect(v,k,depth+1))return false;
+        return true;
+      }
+      if(depth){
+        const group=firstValue(value,['items','concepts','entries','rows','data','knowledge','props']);
+        if(group&&group!==value)return collect(group,undefined,depth+1);
+      }
+      const keys=Object.keys(value);
+      if(!keys.length||keys.length>count||!keys.every(plausibleId))return false;
+      for(const k of keys)if(!collect(ownValue(value,k),k,depth+1))return false;
+      return true;
+    }
+    return collect(obj,undefined,0)&&entries.size===count?entries:null;
   }
   function matchingEntries(candidate,observed,complexity){
     for(const [id,item] of observed){
@@ -358,7 +578,7 @@
     }
     return true;
   }
-  function uiCandidates(side,expected,observed,wanted=null){
+  function uiCandidates(expected,observed,wanted=null){
     if(!Number.isInteger(expected)||expected<1||!observed.size)return [];
     try{
       const doc=(typeof unsafeWindow!=='undefined'?unsafeWindow:window).document;
@@ -371,7 +591,7 @@
       let budget=950;
       // Limit the walk to Knowledge/UI data-bearing props, not application
       // globals, arbitrary hooks, network state, credential or account data.
-      const dataKey=/^(?:items?|concepts?|knowledge|inventory|entries|rows?|data|values?|list|filtered(?:Items|Concepts|Knowledge|Data|Rows)|sorted(?:Items|Concepts|Knowledge|Data|Rows)|all(?:Items|Concepts|Knowledge)|known(?:Items|Concepts)|board(?:Data|Concepts|Knowledge)?|[a-z]*concept(?:s|List|Map|Entries|Data|Items|Rows|sById)|[a-z]*knowledge(?:Map|List|Data|Items|Entries)?|itemData|props|initialData|state|memoizedState|next)$/i;
+      const dataKey=/^(?:items?|concepts?|knowledge|inventory|entries|rows?|data|values?|list|groups?|sections?|grouped(?:Items|Concepts|Knowledge|Rows|Entries|Data)|filtered(?:Items|Concepts|Knowledge|Data|Rows)|sorted(?:Items|Concepts|Knowledge|Data|Rows)|all(?:Items|Concepts|Knowledge)|known(?:Items|Concepts)|board(?:Data|Concepts|Knowledge)?|[a-z]*concept(?:s|List|Map|Entries|Data|Items|Rows|sById)|[a-z]*knowledge(?:Map|List|Data|Items|Entries)?|itemData|rowData|virtualItems|visibleItems|props|state|memoizedState)$/i;
       function walk(obj,path,depth){
         if(!obj||typeof obj!=='object'||depth>6||budget--<=0||Date.now()>deadline)return;
         if(wanted&&!wanted.startsWith(path)&&!path.startsWith(wanted))return;
@@ -381,10 +601,10 @@
           return;
         }
         if(!wanted){
-          const rows=candidateRows(obj,expected);
-          if(rows&&matchingEntries(rows,observed,false))matches.push({path,rows});
           if(seen.has(obj))return;
           seen.set(obj,path);
+          const rows=candidateRows(obj,expected);
+          if(rows&&matchingEntries(rows,observed,false))matches.push({path,rows});
         }
         if(Array.isArray(obj)){
           // React useMemo stores [value, dependencies]. Inspect the value only.
@@ -416,8 +636,15 @@
             }
             for(let i=0;f&&i<20;i++,f=ownValue(f,'return')){
               walk(ownValue(f,'memoizedProps'),name+'/fiber'+i+'/props',0);
-              // Only the explicit memoized value chain of the component.
-              walk(ownValue(f,'memoizedState'),name+'/fiber'+i+'/state',0);
+              // Hook position is independent of the nested data depth.
+              const prefix=name+'/fiber'+i+'/state';
+              if(wanted&&!wanted.startsWith(prefix))continue;
+              let hook=ownValue(f,'memoizedState');
+              for(let n=0;hook&&n<40;n++,hook=ownValue(hook,'next')){
+                const value=ownValue(hook,'memoizedState');
+                if(value===undefined&&n===0)walk(hook,prefix,0);
+                else walk(value,prefix+n+'/memoizedState',0);
+              }
             }
           }
         }
@@ -426,23 +653,24 @@
     }catch{return [];}
   }
   function tryDirect(side){
-    if(!calibrated||calibrated.key!==boardKey())return null;
+    if(!calibrated||calibrated.key!==boardKey()||calibrated.side!==side)return null;
     const count=total(side),observed=new Map(),container=list(side);
     if(!container)return null;
     capture(container,observed,false);
-    const hits=uiCandidates(side,count,observed,calibrated.path);
+    if(!observed.size)return null;
+    const hits=uiCandidates(count,observed,calibrated.path);
     if(hits.length!==1||total(side)!==count)return null;
     return hits[0].rows;
   }
   function calibrateDirect(side,entries){
+    calibrated=null;
     if(!entries.size||Array.from(entries.values()).some(x=>x.complexity===null))return;
     const visibleRows=new Map(),container=list(side);
     if(!container)return;
     capture(container,visibleRows,true);
-    const hits=uiCandidates(side,entries.size,visibleRows);
+    const hits=uiCandidates(entries.size,visibleRows);
     const match=hits.find(h=>matchingEntries(h.rows,entries,true));
-    if(match)calibrated={key:boardKey(),path:match.path};
-    else calibrated=null;
+    if(match)calibrated={key:boardKey(),side,path:match.path};
   }
 
   // Toggle the real game's Complexity display temporarily, rather than
@@ -457,9 +685,9 @@
       /^(?:Close(?: \(Esc\))?)$/i.test(clean(el.getAttribute('aria-label') || el.title || el.textContent)));
   }
   async function until(fn,timeout=2200) {
-    const start=Date.now();
-    while(Date.now()-start<timeout) { const value=fn(); if(value)return value; await frame(); }
-    return null;
+    return waitDOM(document.body,fn,timeout,{
+      subtree:true,childList:true,attributes:true,attributeFilter:['aria-pressed','class','hidden','style']
+    });
   }
   async function openSettings(side) {
     const opts=styleOptions();
@@ -470,8 +698,12 @@
     return await until(()=>{const o=styleOptions();return o.length>=3&&closeControl()?o:null;});
   }
   async function closeSettings() {
+    if(!styleOptions().length)return;
     const close=closeControl();
-    if(close) {close.click();await frame();}
+    if(close){
+      close.click();
+      await waitDOM(document.body,()=>!close.isConnected||!visible(close),175);
+    }
   }
   function styleKey(el) {
     const text=el?.textContent||'';
@@ -559,7 +791,7 @@
       if(key===liveKey())void refreshLiveCount();
     }).catch(()=>{
       liveStorageError=true;
-      show('Live recipe could not be saved. Check Tampermonkey storage.','error');
+      show('Live recipe could not be saved. Check userscript storage.','error');
     });
   }
   async function refreshLiveCount(){
@@ -567,9 +799,19 @@
     if(!btn)return;
     const key=liveKey(), rows=await readLive(key);
     if(key!==liveKey()||!btn.isConnected)return;
+    updateLiveCount(btn,rows);
+  }
+  function updateLiveCount(btn,rows){
+    if(!btn)return;
     const count=rows.filter(r=>r.status==='observed').reduce((n,r)=>n+r.count,0);
     const unresolved=rows.filter(r=>r.status==='unresolved').reduce((n,r)=>n+r.count,0);
-    btn.textContent='Recipe log'+(count?' ('+count+')':'');
+    const suffix=count?' ('+count+')':'';
+    if(btn.dataset.liveCount!==String(count)){
+      btn.dataset.liveCount=String(count);
+      btn.textContent='Recipe log'+suffix;
+      btn.dataset.short='Log'+suffix;
+      btn.setAttribute('aria-label',btn.textContent);
+    }
     btn.title=count+' observed merges; '+unresolved+' unresolved. Click to see history or add recipes.';
   }
   function chipInfo(el){
@@ -715,16 +957,11 @@
   window.addEventListener?.('blur',()=>{
     liveDrag=null;if(!livePending.length)stopLiveObserver();
   });
-  function exportLive(rows){
-    return rows.map(r=>({ingredients:r.ingredients,result:r.result??null,status:r.status,
-      ...(r.reason?{reason:r.reason}:{}),count:r.count,first_seen:r.first_seen,last_seen:r.last_seen}));
-  }
-  async function readLog(){
+  async function readLog(key=boardKey()){
     try{
-      const key=boardKey();
       const data=await GM.getValue(key,[]);
       return Array.isArray(data)?data.filter(r=>Array.isArray(r.ingredients)&&r.ingredients.length===2&&r.ingredients.every(x=>typeof x==='string')&&typeof r.result==='string'):[];
-    }catch{return [];}
+    }catch{liveStorageError=true;return [];}
   }
   function parseLog(text){
     const recipes=new Map(),errors=[];
@@ -744,7 +981,9 @@
     const title=document.createElement('h2');title.textContent='Confirmed recipes';
     const info=document.createElement('p');info.textContent='One recipe per line. Saved on this browser for this board and included in every export.';
     const input=document.createElement('textarea');input.rows=9;input.placeholder='Freezing Fog + Night = Frost';
-    const old=await readLog();await liveWrites;const live=await readLive();
+    const key=boardKey();
+    const old=await readLog(key);await liveWrites;const live=await readLive();
+    if(key!==boardKey())return;
     const history=document.createElement('details');
     const heading=document.createElement('summary');heading.textContent='Live history ('+live.reduce((n,r)=>n+r.count,0)+' merges / attempts)';
     const log=document.createElement('pre');log.style.cssText='max-height:175px;overflow:auto;white-space:pre-wrap;font-size:12px';
@@ -759,7 +998,8 @@
     save.onclick=async()=>{
       const {recipes,errors}=parseLog(input.value);
       if(errors.length){feedback.textContent='Check format on line(s): '+errors.join(', ');return;}
-      try{await GM.setValue(boardKey(),recipes);dialog.close();show('Saved '+recipes.length+' confirmed recipes.');}
+      if(boardKey()!==key){feedback.textContent='Board changed. Reopen the recipe log.';return;}
+      try{await GM.setValue(key,recipes);dialog.close();show('Saved '+recipes.length+' confirmed recipes.');}
       catch{feedback.textContent='Could not save recipes. Refresh Concepts and try again.';}
     };
     buttons.append(cancel,save);dialog.append(title,info,history,input,feedback,buttons);
@@ -834,13 +1074,122 @@
     if(report.live_storage_warning)compact.storageWarning=true;
     return compact;
   }
-  function serialize(report){
-    // Self-describing tuples, numeric IDs, timestamp offsets from timeBase.
-    // Omitted lastMs equals firstMs; unresolved rows are not failed recipes.
-    return JSON.stringify(compactReport(report));
+  // Chat exports group by best complexity. "53:Steam=1+2,3+4*2" means
+  // observed 1+2 -> Steam once and 3+4 -> Steam twice. Keep game IDs stable
+  // between snapshots. Only the log export carries per-merge timestamps.
+  const itemField='byBestComplexity[id:name=a+b[*count],...|...]';
+  const escapeName=name=>name.replace(/[\\|=]/g,'\\$&');
+  function chatState(report){
+    const rows=new Map(),other={},extra=new Map(),unresolved=[],orphan=[];
+    for(const {id,name,complexity} of report.items){
+      rows.set(id,{name,complexity,text:id+':'+escapeName(name),pairs:null});
+    }
+    for(const r of report.live_recipe_log){
+      const [left,right]=r.ingredients;
+      for(const x of [left,right,r.result]){
+        if(x&&rows.get(x.id)?.name!==x.name)extra.set(x.id,x.name);
+      }
+      const a=compactId(left.id),b=compactId(right.id);
+      if(r.status!=='observed'||!r.result){
+        unresolved.push([a,b,r.reason||'unknown',r.count]);continue;
+      }
+      const row=rows.get(r.result.id);
+      if(!row){
+        orphan.push([a,b,compactId(r.result.id),r.count]);continue;
+      }
+      const pair=a+'+'+b;
+      row.text+=(row.pairs?',':'=')+pair+(r.count>1?'*'+r.count:'');
+      (row.pairs??=new Map()).set(pair,r.count);
+    }
+    // Unresolved attempts never become negative recipes or confirmed results.
+    if(unresolved.length)other['unresolved[a,b,reason,count]']=unresolved;
+    if(orphan.length)other['otherLive[a,b,result,count]']=orphan;
+    if(extra.size)other['extra[id,name]']=[...extra].map(([id,name])=>[compactId(id),name]);
+    for(const source of ['page-state','manual']){
+      const recipes=report.recipes.filter(r=>r.source===source).map(r=>[...r.ingredients.map(compactId),compactId(r.result)]);
+      if(recipes.length)other[source+'[a,b,result]']=recipes;
+    }
+    if(report.unmatched_manual_recipes.length){
+      other['unmatchedManual[aName,bName,resultName]']=report.unmatched_manual_recipes.map(r=>[...r.ingredients,r.result]);
+    }
+    return {at:report.exported_at,rows,other};
   }
+  function chatJSON(report,state,base){
+    const groups={},removed=[],counts=[];
+    const data={concepts:4,at:state.at,n:state.rows.size,verified:report.inventory_verified&&report.complexity_count===report.count};
+    if(!data.verified)data.expected=report.expected_count;
+    if(report.live_storage_warning)data.storageWarning=true;
+    if(base){
+      data.changesSince=base.at;
+      for(const id of base.rows.keys())if(!state.rows.has(id))removed.push(compactId(id));
+      if(removed.length)data.removeIDs=removed;
+    }
+    for(const [id,row] of state.rows){
+      const prior=base?.rows.get(id);
+      if(prior&&prior.complexity===row.complexity){
+        if(prior.text===row.text)continue;
+        // For an existing result, send changed absolute counts alone when
+        // no pair disappeared. A removed pair needs a full row replacement.
+        if(prior.name===row.name&&row.pairs&&
+          (!prior.pairs||[...prior.pairs.keys()].every(k=>row.pairs.has(k)))){
+          for(const [pair,n] of row.pairs){
+            if(prior.pairs?.get(pair)!==n)counts.push(pair+'='+id+(n===1?'':'*'+n));
+          }
+          continue;
+        }
+      }
+      (groups[row.complexity??'?']??=[]).push(row.text);
+    }
+    const keys=Object.keys(groups);
+    for(const k of keys)groups[k]=groups[k].join('|');
+    if(keys.length)data[base?'replaceIDs '+itemField:itemField]=groups;
+    if(counts.length)data['setLiveCounts[a+b=result[*count]]']=counts.join(' ');
+    // Other sections are full replacements when present. [] clears a section.
+    for(const k of new Set([...Object.keys(base?.other||{}),...Object.keys(state.other)])){
+      if(!base||JSON.stringify(base.other[k])!==JSON.stringify(state.other[k]))data[k]=state.other[k]||[];
+    }
+    return JSON.stringify(data);
+  }
+  async function downloadLog(text,kind){
+    if(typeof CompressionStream!=='function')throw new Error('Gzip unavailable. Use Copy full JSON in the userscript menu.');
+    const stream=new Blob([text],{type:'application/json'}).stream().pipeThrough(new CompressionStream('gzip'));
+    const file=await new Response(stream).blob();
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(file);
+    link.download='concepts-'+kind+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json.gz';
+    try{document.body.append(link);link.click();}
+    finally{link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000);}
+    return file.size;
+  }
+  // Memory only, scoped to this tab and board. No historical inventory is
+  // ever used as a scan result. Advance the base only after a successful copy.
+  let lastCopy=null;
+  async function deliver(mode,report,key,complete){
+    let text,label,hint='',state=null;
+    if(mode==='small-gzip'){
+      text=chatJSON(report,chatState(report),null);
+      return {label:'Inventory download',bytes:await downloadLog(text,'inventory')};
+    }
+    if(mode==='gzip'||mode==='legacy'){
+      text=JSON.stringify(compactReport(report));
+      if(mode==='gzip')return {label:'Gzip download',bytes:await downloadLog(text,'log')};
+      label='Full JSON copied';
+    }else{
+      state=chatState(report);
+      const base=mode==='changes'&&complete&&lastCopy?.key===key?lastCopy.state:null;
+      text=chatJSON(report,state,base);
+      label=base?'Changes copied':'Inventory copied';
+      if(base)hint='Paste after the previous export in the same chat.';
+      else if(mode==='changes'&&complete)hint='First copy for this board. Next time, Changes copies only updates.';
+    }
+    await copyToClipboard(text);
+    if(state)lastCopy=complete?{key,state}:null;
+    else lastCopy=null;
+    return {label,hint,bytes:new TextEncoder().encode(text).length};
+  }
+
   async function copyToClipboard(text) {
-    // Tampermonkey's API is not dependent on short-lived click activation.
+    // The userscript clipboard API is not dependent on short-lived click activation.
     try {
       await GM.setClipboard(text,'text');
       return;
@@ -879,84 +1228,110 @@
     }
     if (!ok) throw new Error('Clipboard unavailable. Keep Concepts active and try again.');
   }
-  async function run() {
-    const side=sidebar();
-    if(!side)throw new Error('Open your Concepts board first.');
-    const input=$('#concept-search',side);
-    const oldSearch=input?.value||'',oldScroll=list(side)?.scrollTop||0;
-    const style={enabled:false,changed:false,original:null,preexisting:false};
-    let cleared=false,scanned=false,report=null,warning='',message='';
-    const manualPromise=readLog();
-    try{
-      let entries=!oldSearch?tryDirect(side):null;
-      let after=total(side),verified=!!entries,method=entries?'ui-data':'scan';
-      if(!entries){
-        scanned=true;
-        await enableComplexity(side,style);
-        if(oldSearch){
-          setSearch(input,'');cleared=true;await settle(300);
-          if(input.value!=='')throw new Error('Clear the Knowledge search and try again.');
-        }
-        const before=total(side);
-        entries=await sweep(side,style.enabled);
-        after=total(side);
-        verified=before!==null&&before===after&&entries.size===after;
-        if(!verified||(style.enabled&&[...entries.values()].some(x=>x.complexity===null))){
-          const retryBefore=total(side);
-          const retry=await sweep(side,style.enabled,25,.66);
-          const retryAfter=total(side);
-          const retryVerified=retryBefore!==null&&retryBefore===retryAfter&&retry.size===retryAfter;
-          if(retryVerified||!verified){entries=retry;after=retryAfter;verified=retryVerified;}
-        }
-        if(verified&&style.enabled)calibrateDirect(side,entries);
-      }
-      if(!entries.size)throw new Error('No concepts found. Open Knowledge and try again.');
-      const items=[...entries.values()].sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'}));
-      const complexities=items.filter(x=>x.complexity!==null).length;
-      label('Copying recipes…',true);
-      const [auto,manual,live]=await Promise.all([pageRecipes(items),manualPromise,liveWrites.then(()=>readLive())]);
-      const recipes=combineRecipes(items,auto,manual,live);
-      // Multiple players may change the Knowledge list during collection.
-      if(total(side)!==after)verified=false;
-      report={
-        exported_at:new Date().toISOString(),count:items.length,expected_count:after,inventory_verified:verified,
-        inventory_method:method,complexity_count:complexities,recipe_count:recipes.recipes.length,
-        live_merge_count:live.filter(r=>r.status==='observed').reduce((n,r)=>n+r.count,0),
-        live_unresolved_count:live.filter(r=>r.status==='unresolved').reduce((n,r)=>n+r.count,0),
-        live_storage_warning:liveStorageError,live_recipe_log:exportLive(live),items,
-        recipes:recipes.recipes,unmatched_manual_recipes:recipes.unmatched_manual_recipes
-      };
-      const payload=serialize(report);
-      await copyToClipboard(payload);
-      const complete=verified&&complexities===items.length;
-      message=(complete?'Copied: ':'Partial inventory copied: ')+items.length+'/'+(after??'?')+' concepts, '+complexities+' complexities, '+recipes.recipes.length+' recipes ('+report.live_merge_count+' live merges). Paste into ChatGPT with Ctrl+V.';
-      label(complete?'Copied '+items.length+' ✓':'Partial: '+items.length);
-      // Clipboard is delivered before the nonessential UI restoration.
-      show(message,complete?'complete':'partial');
-    }finally{
-      if(scanned){
-        try{await restoreStyle(side,style);}catch{warning=' Display preference could not be restored automatically.';}
-        if(cleared&&input.isConnected){setSearch(input,oldSearch);await frame();}
-        const restored=list(side);
-        if(restored?.isConnected&&restored.scrollTop!==oldScroll)restored.scrollTop=oldScroll;
+  async function readInventory(side,key,style,searchState){
+    const direct=searchState.oldSearch?null:tryDirect(side);
+    if(direct)return {entries:direct,verified:true,after:direct.size,method:'ui-data'};
+    await enableComplexity(side,style);
+    assertBoard(side,key);
+    const {input,oldSearch}=searchState;
+    if(oldSearch){
+      const el=list(side),prev=el&&windowKey(el);
+      setSearch(input,'');searchState.cleared=true;
+      await waitDOM(side,()=>list(side)&&windowKey(list(side))!==prev,330,rowChanges);
+      if(input.value!=='')throw new Error('Clear the Knowledge search and try again.');
+    }
+    const before=total(side);
+    let {entries,method}=await quickSweep(side,style.enabled,key);
+    let after=total(side);
+    let verified=before!==null&&before===after&&entries.size===after;
+    if(!verified||(style.enabled&&[...entries.values()].some(x=>x.complexity===null))){
+      // Never fill gaps with an earlier inventory. Re-read in normal windows.
+      await frame();
+      assertBoard(side,key);
+      const retryBefore=total(side);
+      const retry=await retrySweep(side,style.enabled,key);
+      const retryAfter=total(side);
+      const retryVerified=retryBefore!==null&&retryBefore===retryAfter&&retry.size===retryAfter;
+      if(retryVerified||!verified){
+        entries=retry;after=retryAfter;verified=retryVerified;method='retry';
       }
     }
-    const complete=report.inventory_verified&&report.complexity_count===report.count;
-    if(warning)show(message+warning,'partial');
-    return {status:complete?'complete':'partial',count:report.count,expected:report.expected_count,message:message+warning,copied:true};
+    assertBoard(side,key);
+    if(verified&&style.enabled)calibrateDirect(side,entries);
+    return {entries,verified,after,method};
   }
-  function start() {
-    if (running) return running;
+  async function run(mode){
+    const started=performance.now(),side=sidebar(),key=boardKey(),historyKey=liveKey();
+    if(!side||!onBoard())throw new Error('Open your Concepts board first.');
+    if(lastCopy&&lastCopy.key!==key)lastCopy=null;
+    const input=$('#concept-search',side);
+    const searchState={input,oldSearch:input?.value||'',cleared:false};
+    const oldScroll=list(side)?.scrollTop||0;
+    const style={enabled:false,changed:false,original:null,preexisting:false};
+    let warning='',message='',result;
+    const manualPromise=readLog(key);
+    const pendingWrites=liveWrites;
+    const historyPromise=pendingWrites.then(()=>readLive(historyKey));
+    try{
+      const {entries,after,verified,method}=await readInventory(side,key,style,searchState);
+      const scanMs=performance.now()-started;
+      if(!entries.size)throw new Error('No concepts found. Open Knowledge and try again.');
+      const items=[...entries.values()].sort((a,b)=>compareNames(a.name,b.name));
+      const complexities=items.filter(x=>x.complexity!==null).length;
+      const [auto,manual,history]=await Promise.all([pageRecipes(items),manualPromise,historyPromise]);
+      const live=pendingWrites===liveWrites?history:await liveWrites.then(()=>readLive(historyKey));
+      assertBoard(side,key);
+      const recipes=combineRecipes(items,auto,manual,live);
+      updateLiveCount($('#cic-recipe-log'),live);
+      const report={
+        exported_at:new Date().toISOString(),count:items.length,expected_count:after,
+        inventory_verified:verified&&total(side)===after,inventory_method:method,
+        complexity_count:complexities,recipe_count:recipes.recipes.length,
+        live_merge_count:live.reduce((n,r)=>n+(r.status==='observed'?r.count:0),0),
+        live_unresolved_count:live.reduce((n,r)=>n+(r.status==='unresolved'?r.count:0),0),
+        live_storage_warning:liveStorageError,live_recipe_log:live,items,
+        recipes:recipes.recipes,unmatched_manual_recipes:recipes.unmatched_manual_recipes
+      };
+      const complete=report.inventory_verified&&complexities===items.length&&!liveStorageError;
+      const output=await deliver(mode,report,key,complete);
+      const ms=Math.round(performance.now()-started);
+      message=output.label+' · '+items.length+'/'+(after??'?')+' items · '+report.recipe_count+' recipes\n'+
+        output.bytes.toLocaleString()+' bytes · '+method+' '+Math.round(scanMs)+' ms · '+ms+' ms total'+
+        (complete?'':'\nPartial export. '+(liveStorageError?'Check recipe storage.':complexities+' complexity values available.'))+
+        (output.hint?'\n'+output.hint:'');
+      show(message,complete?'complete':'partial');
+      result={status:complete?'complete':'partial',count:items.length,expected:after,copied:!mode.endsWith('gzip')};
+    }finally{
+      try{
+        if(boardKey()===key&&side===sidebar()){
+          try{await restoreStyle(side,style);}
+          catch{warning=' Check your Knowledge display.';}
+          if(searchState.cleared&&input.isConnected){
+            const el=list(side),prev=el&&windowKey(el);
+            setSearch(input,searchState.oldSearch);
+            await waitDOM(side,()=>list(side)&&windowKey(list(side))!==prev,330,rowChanges);
+          }
+          const restored=list(side);
+          if(restored?.isConnected&&restored.scrollTop!==oldScroll)restored.scrollTop=oldScroll;
+        }
+      }catch{warning=' Check your Knowledge display and filter.';}
+      label(result?(result.status==='complete'?(result.copied?'Copied ':'Saved ')+result.count+' ✓':'Partial: '+result.count):'Try again');
+    }
+    if(warning)show(message+warning,'partial');
+    return {...result,message:message+warning};
+  }
+  function start(mode='full') {
+    if(running)return running;
     clearTimeout(buttonTimer);
-    label('Copying inventory…', true);
-    running = run().catch(error => {
-      const message = error.message || String(error);
+    label('Reading…',true);
+    running=run(mode).catch(error=>{
+      const message=error.message||String(error);
       label('Try again');
-      show(message, 'error');
-      return {status:'error', message};
-    }).finally(() => {
-      running = null;
-      buttonTimer = setTimeout(() => label('Copy inventory (JSON)'), 3000);
+      show(message,'error');
+      return {status:'error',message};
+    }).finally(()=>{
+      running=null;
+      buttonTimer=setTimeout(()=>label('Copy inventory'),2200);
     });
     return running;
   }
@@ -969,5 +1344,9 @@
   },true);
   mount();
   setInterval(mount, 900);
-  GM_registerMenuCommand('Copy Concepts inventory',() => void start());
+  GM_registerMenuCommand('Copy Concepts inventory',()=>void start());
+  GM_registerMenuCommand('Copy changes since last inventory',()=>void start('changes'));
+  GM_registerMenuCommand('Copy full JSON with timestamps (v3)',()=>void start('legacy'));
+  GM_registerMenuCommand('Download compact inventory (.json.gz)',()=>void start('small-gzip'));
+  GM_registerMenuCommand('Download full JSON with timestamps (.gz)',()=>void start('gzip'));
 })();
